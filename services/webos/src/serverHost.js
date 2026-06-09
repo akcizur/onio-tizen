@@ -20,36 +20,71 @@ function bootLocalRuntime(runtimePath) {
   loadCommonJsScript(runtimePath);
 }
 
-function requestLocalPath(port, pathname, callback) {
-  var req = http.get(
+function requestLocalHttp(port, pathname, options, callback) {
+  var requestOptions = options || {};
+  var body = requestOptions.body || null;
+  var headers = Object.assign({}, requestOptions.headers || {});
+  var maxBodyBytes = Number(requestOptions.maxBodyBytes || 0) || 0;
+  var timeoutMs = Number(requestOptions.timeoutMs || REQUEST_TIMEOUT_MS) || REQUEST_TIMEOUT_MS;
+  var encoding = requestOptions.encoding === null ? null : (requestOptions.encoding || "utf8");
+
+  if (body && !headers["Content-Length"] && !headers["content-length"]) {
+    headers["Content-Length"] = Buffer.byteLength(body);
+  }
+
+  var req = http.request(
     {
       host: "127.0.0.1",
       port: port,
-      path: pathname
+      path: pathname,
+      method: requestOptions.method || "GET",
+      headers: headers
     },
     function(res) {
-      var body = "";
-      res.setEncoding("utf8");
+      var chunks = [];
+      var bodyBytes = 0;
+      if (encoding) {
+        res.setEncoding(encoding);
+      }
       res.on("data", function(chunk) {
-        body += chunk;
+        var chunkBytes = encoding ? Buffer.byteLength(chunk) : chunk.length;
+        bodyBytes += chunkBytes;
+        if (!maxBodyBytes || bodyBytes <= maxBodyBytes) {
+          chunks.push(chunk);
+        }
       });
       res.on("end", function() {
+        var responseBody = encoding
+          ? chunks.join("")
+          : Buffer.concat(chunks);
         callback(null, {
           port: port,
           statusCode: res.statusCode || 0,
-          body: body
+          headers: res.headers || {},
+          body: responseBody,
+          bodyBytes: bodyBytes,
+          bodyTruncated: Boolean(maxBodyBytes && bodyBytes > maxBodyBytes)
         });
       });
     }
   );
 
-  req.setTimeout(REQUEST_TIMEOUT_MS, function() {
-    req.destroy(new Error("Local media request timed out after " + REQUEST_TIMEOUT_MS + "ms"));
+  req.setTimeout(timeoutMs, function() {
+    req.destroy(new Error("Local media request timed out after " + timeoutMs + "ms"));
   });
 
   req.on("error", function(error) {
     callback(error);
   });
+
+  if (body) {
+    req.write(body);
+  }
+  req.end();
+}
+
+function requestLocalPath(port, pathname, callback) {
+  requestLocalHttp(port, pathname, {}, callback);
 }
 
 function probeLocalServer(callback, index) {
@@ -70,6 +105,10 @@ function probeLocalServer(callback, index) {
 }
 
 function requestActiveServerPath(pathname, callback) {
+  requestActiveServerHttp(pathname, {}, callback);
+}
+
+function requestActiveServerHttp(pathname, options, callback) {
   probeLocalServer(function(error, status) {
     if (error) {
       callback(error);
@@ -81,7 +120,7 @@ function requestActiveServerPath(pathname, callback) {
       return;
     }
 
-    requestLocalPath(status.port, pathname, callback);
+    requestLocalHttp(status.port, pathname, options, callback);
   });
 }
 
@@ -90,5 +129,7 @@ module.exports = {
   PORT_CANDIDATES: PORT_CANDIDATES,
   bootLocalRuntime: bootLocalRuntime,
   probeLocalServer: probeLocalServer,
+  requestLocalHttp: requestLocalHttp,
+  requestActiveServerHttp: requestActiveServerHttp,
   requestActiveServerPath: requestActiveServerPath
 };
