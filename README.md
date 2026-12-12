@@ -1,20 +1,20 @@
 <div align="center">
 
-  <img src="assets/brand/app_logo_wordmark.png" alt="Nuvio" width="300" />
+  <img src="assets/brand/app_logo_wordmark.png" alt="ONIO" width="300" />
 
   <p>
-    A free, open-source media app for your phone, your desktop, and the TV you already own.
+    An independent TV media fork based on the open-source NuvioTVSmart project.
     <br />
     Bring your own sources. Nuvio turns them into a library with artwork, ratings, subtitles, and your place saved on every screen.
   </p>
 
-[Website](https://nuvio.tv) · [GitHub releases](https://github.com/NuvioMedia/NuvioTVSmart/releases/latest) · [Support Nuvio](https://nuvio.tv/support)
+[Upstream project](https://github.com/NuvioMedia/NuvioTVSmart) · [ONIO repository](https://github.com/akcizur/onio-tizen) · [ONIO releases](https://github.com/akcizur/onio-tizen/releases)
 
 </div>
 
-## Get Nuvio TV
+## Get ONIO TV
 
-Nuvio TV supports **Samsung Tizen TVs from 2017 onward (Tizen 3+)** and **LG webOS TVs from 2016 onward (webOS 3+)**.
+ONIO supports **Samsung Tizen TVs from 2017 onward (Tizen 3+)** and **LG webOS TVs from 2016 onward (webOS 3+)**.
 The startup compatibility baseline is Samsung Tizen 3.0 / Chromium 47 and LG webOS 3.0 / Chromium 38 when the platform reports those versions.
 
 The package ships two application bundles built from the same source: the current bundle for Chromium 56 and newer, and an ES5 bundle for older engines. The boot guard selects the correct one before the app starts, so the package, app id, data and UI are the same on every supported TV. Only the JavaScript engine target changes.
@@ -42,8 +42,8 @@ On Tizen 5+ and LG webOS, torrent/P2P uses only the bundled local companion serv
 ## Build from source
 
 ```bash
-git clone https://github.com/NuvioMedia/NuvioTVSmart.git NuvioTVSmart
-cd NuvioTVSmart
+git clone https://github.com/akcizur/onio-tizen.git onio-tizen
+cd onio-tizen
 npm install
 npm run build
 ```
@@ -58,7 +58,7 @@ npm run package:webos
 
 `npm run build` emits the modern `app.bundle.js` and the ES5 `app.bundle.legacy.js`; the boot guard loads the matching bundle at runtime. Both are included in the same WGT/IPK.
 
-`package:tizen` creates the unsigned WGT used by development and the Nuvio TV Installer. The installer signs it locally for the target TV before installation. `package:tizen:store` is a separate Seller Office build: it requires Tizen Studio/Web CLI and a configured security profile, and creates the signed Store package with the local EngineFS service included so Tizen 5+ retains torrent/P2P playback. Tizen 4 still reports P2P as unsupported at runtime. Nuvio TV is built with JavaScript, HTML, CSS, and platform TV APIs. Building requires Node.js and npm; package installation additionally requires the relevant Tizen or webOS tools.
+`package:tizen` creates the unsigned WGT used by development and the Nuvio TV Installer. The installer signs it locally for the target TV before installation. `package:tizen:store` is a separate Seller Office build: it requires Tizen Studio/Web CLI and a configured security profile, and creates the signed Store package with the local EngineFS service included so Tizen 5+ retains torrent/P2P playback. Tizen 4 still reports P2P as unsupported at runtime. ONIO is built with JavaScript, HTML, CSS, and platform TV APIs. Building requires Node.js and npm; package installation additionally requires the relevant Tizen or webOS tools.
 
 ## License
 
