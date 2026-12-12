@@ -1,0 +1,42 @@
+name: ONIO build verification
+
+on:
+  push:
+    branches:
+      - onio-rebrand
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out ONIO
+        uses: actions/checkout@v4
+        with:
+          ref: onio-rebrand
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build application bundles
+        run: npm run build
+
+      - name: Verify Tizen runtime bundle names
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dist/app.bundle.js
+          test -s dist/app.bundle.legacy.js
+          test -s dist/core-js.bundle.js
+          test -s dist/core-js.legacy.bundle.js
+          test -s dist/boot-guard.js
+          echo "Verified current and ES5 runtime bundles."
+          ls -lh dist/app.bundle.js dist/app.bundle.legacy.js dist/core-js.bundle.js dist/core-js.legacy.bundle.js
