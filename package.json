@@ -1,8 +1,8 @@
 {
-  "name": "nuvio-tv-smart",
+  "name": "onio-tizen",
   "private": true,
   "type": "module",
-  "version": "1.5.9",
+  "version": "1.0.0",
   "engines": {
     "node": "^22.22.3 || ^24.15.0 || >=26.0"
   },
@@ -75,5 +75,7 @@
     "pako": "^1.0.11",
     "quickjs-emscripten": "^0.32.0",
     "whatwg-fetch": "^3.6.20"
-  }
+  },
+  "description": "ONIO TV — independent TV media application for Samsung Tizen.",
+  "author": "akcizur"
 }
