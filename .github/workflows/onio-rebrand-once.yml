@@ -1,0 +1,224 @@
+name: Apply ONIO rebrand (one-time)
+
+on:
+  push:
+    branches:
+      - onio-rebrand
+
+permissions:
+  contents: write
+
+jobs:
+  rebrand:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out ONIO rebrand branch
+        uses: actions/checkout@v4
+        with:
+          ref: onio-rebrand
+          fetch-depth: 0
+
+      - name: Prepare image tooling
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-pil fonts-lato
+
+      - name: Apply ONIO metadata, localization, and brand assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import re
+          from collections import Counter
+          from pathlib import Path
+          from PIL import Image, ImageDraw, ImageFont
+
+          repo_url = "https://github.com/akcizur/onio-tizen"
+
+          # package.json: change metadata only; preserve every build/test script.
+          package_path = Path("package.json")
+          package = json.loads(package_path.read_text(encoding="utf-8"))
+          package["name"] = "onio-tizen"
+          package["version"] = "1.0.0"
+          package["description"] = "ONIO TV — independent TV media application for Samsung Tizen."
+          package["author"] = "akcizur"
+          package_path.write_text(json.dumps(package, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+          # Keep npm lock metadata aligned with the package manifest.
+          lock_path = Path("package-lock.json")
+          lock = json.loads(lock_path.read_text(encoding="utf-8"))
+          lock["name"] = package["name"]
+          lock["version"] = package["version"]
+          root_package = lock.setdefault("packages", {}).setdefault("", {})
+          root_package["name"] = package["name"]
+          root_package["version"] = package["version"]
+          lock_path.write_text(json.dumps(lock, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+          # appinfo.json is the webOS manifest; the Tizen manifest is generated
+          # from scripts/package-tizen.mjs. Rebrand both platform identities.
+          appinfo_path = Path("appinfo.json")
+          appinfo = json.loads(appinfo_path.read_text(encoding="utf-8"))
+          appinfo["id"] = "tv.onio.webos"
+          appinfo["version"] = package["version"]
+          appinfo["vendor"] = "ONIO"
+          appinfo["title"] = "ONIO TV"
+          appinfo["appDescription"] = "Bring your sources together in one ONIO TV library."
+          appinfo["services"] = ["tv.onio.webos.service"]
+          appinfo_path.write_text(json.dumps(appinfo, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+          # Tizen package metadata. Do not rename runtime internals such as
+          # nuvio.env.js or window.__NUVIO_*; they are implementation contracts.
+          tizen_path = Path("scripts/package-tizen.mjs")
+          tizen = tizen_path.read_text(encoding="utf-8")
+          replacements = {
+              'const appName = "Nuvio TV";': 'const appName = "ONIO TV";',
+              'const defaultTizenPackageId = "NuvioTV001";': 'const defaultTizenPackageId = "ONIOTV0001";',
+              'const defaultTizenAppId = "NuvioTV001.NuvioTV";': 'const defaultTizenAppId = "ONIOTV0001.ONIOTV";',
+              'const defaultWidgetUri = "https://nuvio.tv";': f'const defaultWidgetUri = "{repo_url}";',
+              "<tizen:name>Nuvio EngineFS Service</tizen:name>": "<tizen:name>ONIO EngineFS Service</tizen:name>",
+              "Local torrent streaming service for Nuvio Tizen playback": "Local torrent streaming service for ONIO Tizen playback",
+              "<tizen:name>Nuvio Plugin Network Service</tizen:name>": "<tizen:name>ONIO Plugin Network Service</tizen:name>",
+              "Bounded network service for Nuvio JavaScript plugins": "Bounded network service for ONIO JavaScript plugins",
+              '<author href="${defaultWidgetUri}">Nuvio</author>': '<author href="${defaultWidgetUri}">ONIO</author>'
+          }
+          for old, new in replacements.items():
+              if old not in tizen:
+                  raise SystemExit(f"Expected Tizen metadata token not found: {old}")
+              tizen = tizen.replace(old, new)
+          tizen_path.write_text(tizen, encoding="utf-8")
+
+          # Localization source is Android-style XML, compiled into JSON by
+          # buildI18nBundles.mjs. Change only app_name, preserving translations.
+          locale_files = sorted(Path("res").glob("values*/strings.xml"))
+          updated_locales = 0
+          for locale_path in locale_files:
+              source = locale_path.read_text(encoding="utf-8")
+              pattern = re.compile(r'(<string\s+name="app_name"\s*>)(.*?)(</string>)', re.DOTALL)
+              updated, count = pattern.subn(lambda m: m.group(1) + "ONIO" + m.group(3), source)
+              if count:
+                  updated_locales += 1
+                  locale_path.write_text(updated, encoding="utf-8")
+          if not updated_locales:
+              raise SystemExit("No app_name entries found in res/values*/strings.xml")
+
+          # Replace the NUVIO wordmark with ONIO while retaining the existing
+          # gradient play mark, canvas dimensions, and each variant's text color.
+          font_candidates = [
+              "/usr/share/fonts/truetype/lato/Lato-Heavy.ttf",
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+              "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"
+          ]
+          font_path = next((p for p in font_candidates if Path(p).exists()), None)
+          if not font_path:
+              raise SystemExit("No suitable bold font installed for the ONIO wordmark")
+
+          def replace_wordmark(image_path: Path):
+              original = Image.open(image_path).convert("RGBA")
+              width, height = original.size
+              start = int(width * 0.32)
+              bg = original.getpixel((width - 1, 0))
+              transparent_bg = bg[3] < 16
+
+              mask = Image.new("L", (width - start, height), 0)
+              mask_pixels = mask.load()
+              src_pixels = original.load()
+              colors = []
+              for y in range(height):
+                  for x in range(start, width):
+                      r, g, b, a = src_pixels[x, y]
+                      if a > 20 and (transparent_bg or max(abs(r-bg[0]), abs(g-bg[1]), abs(b-bg[2])) > 24):
+                          mask_pixels[x-start, y] = 255
+                          if a > 180:
+                              colors.append((r, g, b))
+              old_bbox = mask.getbbox()
+              if old_bbox:
+                  left = start + old_bbox[0]
+                  top, right, bottom = old_bbox[1], start + old_bbox[2], old_bbox[3]
+              else:
+                  left, top, right, bottom = start, int(height * 0.25), width, int(height * 0.75)
+
+              text_color = Counter(colors).most_common(1)[0][0] if colors else (255, 255, 255)
+              if transparent_bg:
+                  fill = (0, 0, 0, 0)
+              else:
+                  fill = bg
+
+              draw = ImageDraw.Draw(original)
+              draw.rectangle((start, 0, width, height), fill=fill)
+
+              target_height = max(20, bottom - top)
+              chosen = ImageFont.truetype(font_path, 120)
+              for size in range(32, 401):
+                  candidate = ImageFont.truetype(font_path, size)
+                  box = ImageDraw.Draw(Image.new("RGBA", (1, 1))).textbbox((0, 0), "ONIO", font=candidate)
+                  if box[3] - box[1] <= target_height:
+                      chosen = candidate
+                  else:
+                      break
+
+              probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+              glyph_boxes = [probe.textbbox((0, 0), ch, font=chosen) for ch in "ONIO"]
+              spacing = max(5, round(chosen.size * 0.035))
+              text_width = sum(box[2] - box[0] for box in glyph_boxes) + spacing * 3
+              text_height = max(box[3] - box[1] for box in glyph_boxes)
+              cursor = left + max(0, ((right - left) - text_width) / 2)
+              text_y = top + ((bottom - top) - text_height) / 2
+
+              # Supersampling keeps the new wordmark crisp at the original size.
+              scale = 3
+              layer = Image.new("RGBA", (width * scale, height * scale), (0, 0, 0, 0))
+              layer_draw = ImageDraw.Draw(layer)
+              big_font = ImageFont.truetype(font_path, chosen.size * scale)
+              cursor_big = cursor * scale
+              for ch, box in zip("ONIO", glyph_boxes):
+                  big_box = layer_draw.textbbox((0, 0), ch, font=big_font)
+                  layer_draw.text(
+                      (cursor_big - big_box[0], text_y * scale - big_box[1]),
+                      ch,
+                      font=big_font,
+                      fill=(*text_color, 255)
+                  )
+                  cursor_big += (box[2] - box[0] + spacing) * scale
+              layer = layer.resize((width, height), Image.Resampling.LANCZOS)
+              original = Image.alpha_composite(original, layer)
+              original.save(image_path, format="PNG", optimize=True)
+
+          brand_dir = Path("assets/brand")
+          wordmarks = sorted(brand_dir.glob("app_logo_wordmark*.png"))
+          if not wordmarks:
+              raise SystemExit("No app_logo_wordmark*.png files found")
+          for path in wordmarks:
+              replace_wordmark(path)
+
+          # This duplicate is used by existing UI/installer surfaces.
+          nuviotv = Path("assets/images/nuviotv.png")
+          if nuviotv.exists():
+              replace_wordmark(nuviotv)
+
+          # Rebuild splash using the updated wordmark, centered on the original
+          # background and at the same visual scale.
+          splash_path = Path("assets/images/splash.png")
+          if splash_path.exists():
+              splash = Image.open(splash_path).convert("RGBA")
+              background = splash.getpixel((0, 0))
+              background = (background[0], background[1], background[2], 255)
+              canvas = Image.new("RGBA", splash.size, background)
+              logo = Image.open(brand_dir / "app_logo_wordmark.png").convert("RGBA")
+              logo_h = max(80, int(splash.height * 0.20))
+              logo_w = round(logo.width * logo_h / logo.height)
+              logo = logo.resize((logo_w, logo_h), Image.Resampling.LANCZOS)
+              canvas.alpha_composite(logo, ((splash.width - logo_w) // 2, (splash.height - logo_h) // 2))
+              canvas.convert("RGB").save(splash_path, format="PNG", optimize=True)
+
+          print(f"Updated app_name in {updated_locales} locale XML files.")
+          print(f"Updated {len(wordmarks)} brand wordmark variants and splash artwork.")
+          print("Tizen required_version remains 3.0 via compatibilityPolicy; legacy ES5 bundle names are unchanged.")
+          PY
+
+          git diff --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json appinfo.json scripts/package-tizen.mjs res/values*/strings.xml assets/brand/app_logo_wordmark*.png assets/images/nuviotv.png assets/images/splash.png
+          git commit -m "feat: rebrand metadata, translations, and assets as ONIO"
+          git push origin HEAD:onio-rebrand
